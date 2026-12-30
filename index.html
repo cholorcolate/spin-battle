@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>万物陀螺 · 桌面乱斗</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">万物陀螺<span>桌面乱斗</span></a>
+      <p>拿起身边的东西，转一场。</p>
+      <button id="browse">技能图鉴</button>
+      <button id="help">玩法说明</button>
+    </header>
+    <main>
+      <aside>
+        <div class="section-heading">
+          <h2>你的物品库</h2>
+          <button id="new">＋ 制作陀螺</button>
+        </div>
+        <p class="muted">选择物品，再点队员编号替换上场。</p>
+        <div id="library"></div>
+        <div id="detail"></div>
+        <div
+          class="assign"
+          id="assign"
+          role="group"
+          aria-label="替换上场队员"
+        ></div>
+        <p class="muted small">物品和队伍保存在本浏览器。属性为游戏设定。</p>
+      </aside>
+      <section id="arena-panel" class="arena-section">
+        <div class="match-header">
+          <div>
+            <h1>桌面竞技场</h1>
+            <p id="match-status" aria-live="polite">双方已就位，随时开转</p>
+          </div>
+          <div class="quick-match">
+            <button id="teams-open">我的队伍</button>
+            <button id="challenge-open">队伍码挑战</button>
+            <button id="demo">恢复示例阵容</button>
+          </div>
+          <button id="leave-match" hidden>退出挑战</button>
+          <span id="timer">45.0s</span>
+        </div>
+        <div class="arena-wrap">
+          <canvas
+            id="arena"
+            width="900"
+            height="650"
+            aria-label="物品陀螺 3 对 3 实时对战场"
+          ></canvas>
+          <div id="overlay">
+            <strong>3 对 3</strong><span>队友相撞回血</span
+            ><button id="start" disabled>开始对决</button>
+          </div>
+        </div>
+        <div class="fighters">
+          <section class="fighter blue">
+            <div class="team-top">
+              <strong id="team0">蓝方</strong><span id="sum0"></span>
+            </div>
+            <section id="rows0"></section>
+          </section>
+          <section class="fighter orange">
+            <div class="team-top">
+              <strong id="team1">橙方</strong><span id="sum1"></span>
+            </div>
+            <section id="rows1"></section>
+          </section>
+        </div>
+        <div class="controls">
+          <button id="pause" disabled>暂停</button
+          ><button id="reset">重新准备</button
+          ><button id="show-report" hidden>查看战报</button
+          ><label
+            ><input id="auto" type="checkbox" checked /> 自动释放技能</label
+          ><label><input id="motion" type="checkbox" /> 降低闪光</label>
+          <label
+            ><input id="outline" type="checkbox" checked /> 显示碰撞轮廓</label
+          >
+        </div>
+        <div id="log" role="log" aria-live="polite">
+          碰撞会消耗旋转能量，最后仍在旋转的一方获胜。
+        </div>
+      </section>
+    </main>
+    <dialog id="teams" aria-labelledby="teams-title">
+      <div class="section-heading">
+        <h2 id="teams-title">队伍中心</h2>
+        <button id="teams-close" class="mini">关闭</button>
+      </div>
+      <nav class="team-nav" aria-label="队伍功能">
+        <button data-tab="save-team">组建队伍</button>
+        <button data-tab="challenge">挑战队伍</button>
+        <button data-tab="saved">我的队伍</button>
+      </nav>
+      <section id="save-team">
+        <div class="team-line">
+          <label
+            >选择阵容<select id="save-side">
+              <option value="0">蓝方</option>
+              <option value="1">橙方</option>
+            </select></label
+          >
+          <label class="grow"
+            >队名<input
+              id="team-name"
+              maxlength="16"
+              placeholder="给三位队员起个队名"
+          /></label>
+        </div>
+        <div id="formation" class="squad"></div>
+        <p class="muted">
+          用下拉框换人，点箭头调整站位。保存后会保留当前阵容和试用技能。内置物品可分享挑战链接，含自制图片的队伍请导出文件分享。
+        </p>
+        <button id="generate-code" class="team-cta">保存并载入队伍</button>
+        <div id="generated" hidden>
+          <strong id="new-code"></strong>
+          <div class="team-line">
+            <button id="copy-code">复制队伍码</button
+            ><button id="copy-link">复制挑战链接</button
+            ><button id="export-team">导出队伍</button>
+          </div>
+        </div>
+      </section>
+      <section id="challenge" hidden>
+        <form id="lookup" class="team-line">
+          <input
+            id="team-code"
+            class="grow"
+            placeholder="粘贴队伍码或挑战链接"
+            aria-label="对手队伍码"
+            maxlength="2048"
+            autocomplete="off"
+          />
+          <button type="submit">查找队伍</button>
+        </form>
+        <div class="team-line challenge-options">
+          <label
+            >我方阵容<select id="home-side">
+              <option value="0">蓝方</option>
+              <option value="1">橙方</option>
+            </select></label
+          >
+          <label
+            >赛制<select id="round-limit">
+              <option value="1">单局决胜</option>
+              <option value="3">三局两胜</option>
+            </select></label
+          >
+          <label class="blind"
+            ><input id="blind" type="checkbox" />盲盒挑战</label
+          >
+        </div>
+        <h3 id="home-label"></h3>
+        <div class="squad" id="home-preview"></div>
+        <div id="rival" hidden>
+          <h3 id="away-label"></h3>
+          <div class="squad" id="away-preview"></div>
+          <button class="mini" id="load-rival">将这支队伍载入我方</button>
+        </div>
+        <p class="muted">
+          挑战时我方为蓝色，双方自动放技。结束后可复制战报，退出后恢复原阵容。
+        </p>
+        <button id="begin-series" class="team-cta" disabled>开始挑战</button>
+        <label class="import-team"
+          >从队伍文件加载对手<input
+            id="team-file"
+            type="file"
+            accept=".json,application/json"
+        /></label>
+      </section>
+      <section id="saved" hidden><div id="saved-list"></div></section>
+      <p id="team-message" role="status"></p>
+      <p class="scope-note">
+        网页版队伍保存在本浏览器。队伍文件包含三位队员的图片、名字和技能，请确认后再分享。
+      </p>
+    </dialog>
+    <dialog id="report" aria-labelledby="report-title">
+      <div class="section-heading">
+        <h2 id="report-title">挑战战报</h2>
+        <button class="mini" id="report-close">关闭</button>
+      </div>
+      <div id="report-content"></div>
+      <div class="team-line">
+        <button id="copy-report">复制战报</button
+        ><button id="report-exit">返回组队</button
+        ><button id="rematch">再战一次</button>
+      </div>
+      <p id="report-message" role="status"></p>
+    </dialog>
+    <dialog id="maker">
+      <form id="make-form">
+        <div class="section-heading">
+          <h2>让物品加入战斗</h2>
+          <button type="button" id="close">关闭</button>
+        </div>
+        <p class="muted">
+          把一件物品平放，镜头正对桌面，拍全轮廓。拍摄角度会影响属性。
+        </p>
+        <div class="capture">
+          <canvas
+            id="trace"
+            hidden
+            aria-label="沿物品轮廓依次点击添加顶点"
+          ></canvas>
+          <video id="video" autoplay playsinline muted hidden></video
+          ><img id="photo" alt="待制作的物品" hidden /><span id="capture-hint"
+            >拍照或上传一张物品图片</span
+          >
+        </div>
+        <div class="controls">
+          <button type="button" id="camera">开启摄像头</button
+          ><button type="button" id="flip" hidden>切换镜头</button
+          ><button type="button" id="snap" disabled>拍照</button
+          ><label class="upload"
+            >上传图片<input
+              id="upload"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+          /></label>
+        </div>
+        <div class="fields">
+          <label
+            >显示名字（可留空）<input
+              id="object-name"
+              maxlength="20"
+              placeholder="输入物品名匹配技能"
+          /></label>
+        </div>
+        <div id="trace-tools" class="controls" hidden>
+          <button type="button" id="undo-point">撤销一点</button>
+          <button type="button" id="clear-points">重新描边</button>
+          <span class="small" id="point-count"></span>
+        </div>
+        <p class="small muted">
+          照片只在浏览器处理。普通照片请沿物品边缘依次点选，最后一点会自动连回起点。透明
+          PNG 可直接制作。输入物品名或从图鉴选择技能。
+        </p>
+        <button id="generate" class="primary" disabled>制作陀螺</button>
+        <p id="make-status" role="status" aria-live="polite">等待图片</p>
+        <div id="make-result"></div>
+        <div id="binding" hidden>
+          <strong id="bound-item"></strong>
+          <button id="choose" type="button">选择物品</button>
+          <p id="binding-info"></p>
+        </div>
+        <button id="save" type="button" class="primary" hidden>
+          保存到物品库
+        </button>
+      </form>
+    </dialog>
+    <dialog id="instructions">
+      <h2>怎么玩</h2>
+      <p>
+        点“我的队伍”，选好三位队员和站位。使用内置图片可分享挑战链接，自制图片请导出队伍文件。点“队伍码挑战”粘贴链接或载入文件即可对战。
+      </p>
+      <p>
+        挑战时我方固定为蓝方。三局两胜最多打三局，先赢两局就结束，平局也占一局。打满后胜局多的一方获胜，胜局相同则战平。
+      </p>
+      <p>
+        蓝橙描边标出实际碰撞轮廓。物品会随旋转扫到对方，透明空隙可以穿过。关闭描边只影响显示。
+      </p>
+      <p>
+        蓝橙双方各上场 3
+        只，可重复使用同一张照片。选好物品后点队员编号或“换人”替换，点“换技”试用技能。调整阵容会重置对局。
+      </p>
+      <p>
+        同队有效撞击各恢复 4 点，能量上限 100，同一对队友每 1.2
+        秒最多触发一次。对敌撞击会扣能量。能量归零即出局，全队出局则输。45
+        秒到时比较双方剩余总能量。
+      </p>
+      <p>
+        单体技能锁定最近的存活敌人。范围攻击只伤敌方。全队增益包含自己，指定队友的支援只给其他存活成员。队友全部出局后，技能的其他效果照常生效。
+      </p>
+      <p>
+        集火时，队友撞击带准星的对手可追加伤害。传球时，先与队友相撞，两只陀螺都能强化下一次对敌撞击。
+      </p>
+      <p>
+        邻近补给为绿圈内的队友各恢复 4 点。连锁电击沿靠近的敌人传导，最多命中 3
+        只，依次造成 5、3、2 点伤害，防御可减伤。
+      </p>
+      <p>
+        取消自动释放后，蓝方按 Q、W、E，橙方按 P、O、I，按队员编号依次
+        释放技能。空格暂停或继续，也可以点屏幕上的技能按钮。
+      </p>
+      <p>
+        每件物品的攻击、防御、机动、续航总计 100
+        点。细长的物品偏机动，宽厚的偏防御。技能由物品种类决定。本地制作时输入物品名即可匹配。也可在保存前从图鉴指定物品，选定后改名不影响技能。
+      </p>
+      <p>
+        自制陀螺保存在当前浏览器，可在物品详情中导出。透明物品的抠图可能残留原背景。
+      </p>
+      <button id="help-close">明白了</button>
+    </dialog>
+    <dialog id="codex-book" aria-labelledby="book-title">
+      <div class="section-heading">
+        <h2 id="book-title">技能图鉴</h2>
+        <button id="book-close">关闭</button>
+      </div>
+      <p id="book-hint" class="muted"></p>
+      <div class="filters">
+        <input
+          type="search"
+          id="query"
+          aria-label="查找物品、别名、技能或效果"
+          placeholder="搜物品、技能或效果"
+        /><select id="category" aria-label="物品分类">
+          <option value="">全部分类</option>
+        </select>
+      </div>
+      <div class="book-filters">
+        <label><input id="latest-only" type="checkbox" />本次新增</label>
+        <label><input id="team-only" type="checkbox" />团队技能</label>
+        <select id="effect" aria-label="技能效果">
+          <option value="">全部效果</option>
+        </select>
+      </div>
+      <div class="book-tools">
+        <p id="book-count" role="status"></p>
+        <div id="trial-tools">
+          <label for="trial-team">队员</label>
+          <select id="trial-team">
+            <option value="0">蓝方</option>
+            <option value="1">橙方</option>
+          </select>
+          <button id="random-trial" class="mini">随机试用</button>
+          <button id="undo-trial" class="mini">还原技能</button>
+        </div>
+      </div>
+      <div id="entries"></div>
+      <div id="book-pages">
+        <button id="prev-page" class="mini">上一页</button
+        ><label
+          ><select id="page-jump" aria-label="跳到第几页"></select>
+          <span id="page-label"></span></label
+        ><button id="next-page" class="mini">下一页</button>
+      </div>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
