@@ -33,7 +33,7 @@ async function getJSON(url, timeout) {
 async function probe(data) {
   if (!pattern.test(data?.apiBase) || typeof data.session !== "string")
     throw Error();
-  const info = await getJSON(data.apiBase + "/api/config", 12500);
+  const info = await getJSON(data.apiBase + "/api/config", 19000);
   if (info.session !== data.session || info.app !== "spin-battle")
     throw Error();
   return { ...data, ai: !!info.ai };
@@ -77,10 +77,13 @@ export function refresh(force = false) {
 export function online() {
   return current;
 }
-export async function api(path, body) {
+async function send(path, body) {
   if (!current) await refresh();
   if (!current)
-    throw Error("暂时连不上游戏主机。可使用本地制作、长码或队伍文件。");
+    throw Object.assign(
+      Error("暂时连不上游戏主机。可使用本地制作、长码或队伍文件。"),
+      { retry: true },
+    );
   let r, data;
   try {
     r = await fetch(current.apiBase + "/api/" + path, {
@@ -92,19 +95,57 @@ export async function api(path, body) {
       referrerPolicy: "no-referrer",
       cache: "no-store",
       signal: AbortSignal.timeout(
-        path === "teams" || path.startsWith("teams/") || path === "mask"
+        path === "teams" ||
+          path.startsWith("teams/") ||
+          path === "mask" ||
+          path === "upload"
           ? 150000
-          : path === "analyze" ? 95000 : 30000,
+          : path === "analyze"
+            ? 95000
+            : 30000,
       ),
     });
     data = await r.json();
-  } catch {
-    setState(null);
-    refresh(true);
-    throw Error("联机连接中断，已重试连接。请稍后再试，或使用本地模式。");
+  } catch (e) {
+    const detail =
+      navigator.onLine === false
+        ? "手机网络已断开"
+        : e.name === "TimeoutError"
+          ? "传输超时"
+          : r
+            ? "通道响应异常（HTTP " + r.status + "）"
+            : "暂时连不上游戏主机";
+    throw Object.assign(Error(detail + "。"), { retry: true });
   }
-  if (!r.ok) throw Error(data.error || "联机处理失败");
+  if (!r.ok) {
+    if (path === "upload" && r.status === 409 && data.next === 0) return data;
+    throw Object.assign(Error(data.error || "联机处理失败"), {
+      retry: r.status >= 500,
+    });
+  }
   return data;
+}
+export async function api(path, body, progress) {
+  const resumable = path === "upload" || path.startsWith("teams/");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send(path, body);
+    } catch (error) {
+      if (!error.retry) throw error;
+      if (!resumable || attempt >= 2 || navigator.onLine === false) {
+        refresh(true);
+        throw Error(
+          error.message +
+            (path === "upload"
+              ? " 队伍仍在本机，网络恢复后可继续上传。"
+              : " 请稍后再试。"),
+        );
+      }
+      progress?.("正在重新连接主机，第 " + (attempt + 1) + " 次重试…");
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+      await refresh(true);
+    }
+  }
 }
 status.onclick = () => refresh(true);
 window.addEventListener("online", () => refresh(true));

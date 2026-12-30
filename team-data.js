@@ -46,6 +46,39 @@ function picture(src) {
     /^\.?\/assets\/(mouse|tin|bottle|tissue)\.png$/.test(src)
   )
     return src.replace(/^\.\//, "/");
+  if (typeof src === "string" && src.startsWith("data:image/webp;base64,")) {
+    if (
+      src.length > 200000 ||
+      !/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(src)
+    )
+      throw Error("队伍缩略图格式不正确。");
+    const data = atob(src.slice(23));
+    const view = new DataView(
+      Uint8Array.from(data, (c) => c.charCodeAt(0)).buffer,
+    );
+    if (
+      data.length < 30 ||
+      data.slice(0, 4) !== "RIFF" ||
+      data.slice(8, 12) !== "WEBP" ||
+      view.getUint32(4, true) !== data.length - 8
+    )
+      throw Error("队伍缩略图不完整。");
+    const type = data.slice(12, 16);
+    let w, h;
+    if (type === "VP8X" && !(view.getUint8(20) & 2)) {
+      w = 1 + (view.getUint32(24, true) & 0xffffff);
+      h = 1 + (view.getUint32(26, true) >>> 8);
+    } else if (type === "VP8 ") {
+      w = view.getUint16(26, true) & 0x3fff;
+      h = view.getUint16(28, true) & 0x3fff;
+    } else if (type === "VP8L") {
+      const size = view.getUint32(21, true);
+      w = 1 + (size & 0x3fff);
+      h = 1 + ((size >>> 14) & 0x3fff);
+    }
+    if (!w || !h || Math.max(w, h) > 144) throw Error("队伍缩略图尺寸不正确。");
+    return src;
+  }
   if (
     typeof src !== "string" ||
     src.length > 3400000 ||

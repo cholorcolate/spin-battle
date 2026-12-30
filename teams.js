@@ -3,9 +3,9 @@ import {
   encodeTeam,
   decodeTeam,
   seriesResult,
-} from "./team-data.js";
+} from "./team-data.js?v=5";
 import { skills, buildStats, measureShape, silhouette } from "./game.js";
-import { api } from "./online.js?v=4";
+import { api } from "./online.js?v=5";
 
 function shortCode(value) {
   const raw = value.toUpperCase().replace(/[\s-]/g, "");
@@ -40,6 +40,42 @@ function action(label, fn) {
 }
 function link(code) {
   return new URL("./", location.href).href + "#challenge=" + code;
+}
+// Draw at exactly the arena's mask resolution. Only the shared copy is reduced.
+async function compactTeam(snapshot) {
+  const team = validateTeam(snapshot);
+  const images = new Map();
+  for (const member of team.members) {
+    const src = member.image;
+    if (!src.startsWith("data:")) continue;
+    if (!images.has(src)) {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const { w, h, mask } = silhouette(img);
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const pixels = ctx.getImageData(0, 0, w, h);
+      for (let i = 0; i < mask.length; i++)
+        pixels.data[4 * i + 3] = mask[i] ? 255 : 0;
+      ctx.putImageData(pixels, 0, 0);
+      let compact = c.toDataURL("image/webp", 0.65);
+      if (compact.startsWith("data:image/png") && compact.length > 8192) {
+        // Safari versions that cannot write WebP still keep the full silhouette.
+        for (let i = 0; i < pixels.data.length; i += 4) {
+          for (let j = 0; j < 3; j++) pixels.data[i + j] &= 224;
+        }
+        ctx.putImageData(pixels, 0, 0);
+        compact = c.toDataURL("image/png");
+      }
+      images.set(src, compact.length < src.length ? compact : src);
+    }
+    member.image = images.get(src);
+  }
+  return JSON.stringify(validateTeam(team));
 }
 async function copy(value, status = "team-message") {
   const node = $(status);
@@ -176,6 +212,7 @@ export function initTeams({
   }
   function invalidate() {
     generated = null;
+    $("publish-team").textContent = "生成 8 位码";
     $("generated").hidden = true;
     $("generate-code").hidden = false;
     message("");
@@ -282,6 +319,29 @@ export function initTeams({
       else if (entry.code.startsWith("local-")) top.append(el("b", "本机保存"));
       else top.append(action("复制挑战链接", () => copy(link(entry.code))));
       const tools = el("div", null, "team-line");
+      if (!entry.short)
+        tools.append(
+          action(entry.uploadId ? "继续上传" : "分享队伍", () =>
+            run(async () => {
+              const snapshot = await readTeam(entry.code);
+              draft = (await hydrate(snapshot, entry.code)).members;
+              $("team-name").value = snapshot.name;
+              drawDraft();
+              generated = { ...snapshot, code: entry.code };
+              if (entry.uploadId) $("publish-team").textContent = "继续上传";
+              $("new-code").textContent = "已保存在本机";
+              $("generated").hidden =
+                $("publish-team").hidden =
+                $("publish-note").hidden =
+                  false;
+              $("generate-code").hidden = true;
+              $("copy-link").hidden = $("copy-code").hidden =
+                entry.code.startsWith("local-");
+              selectTab("save-team");
+              $("generated").scrollIntoView({ block: "nearest" });
+            }),
+          ),
+        );
       for (const team of [0, 1]) {
         tools.append(
           action("载入" + sideName(team), () =>
@@ -382,18 +442,65 @@ export function initTeams({
   $("publish-team").onclick = () =>
     run(async () => {
       if (!generated) return;
-      message(generated.members.some(m=>m.image.startsWith("data:"))
-        ? "正在上传抠图，临时通道可能需要一两分钟。请勿重复提交。"
-        : "正在生成联机短码…");
-      const result = await api("teams", validateTeam(generated));
+      const entry = saved.find((item) => item.code === generated.code);
+      const progress = (s) => {
+        $("new-code").textContent = s;
+        message("");
+      };
+      progress("正在准备队伍图片…");
+      const packed = await compactTeam(generated);
+      const chunkSize = 6144;
+      const total = Math.ceil(packed.length / chunkSize);
+      const id = (entry.uploadId ||= crypto.randomUUID());
+      try {
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch {}
+      let index = entry.next || 0,
+        result;
+      try {
+        for (let tries = 0; tries < total * 2 + 5; tries++) {
+          progress(
+            "上传队伍 " +
+              (index + 1) +
+              " / " +
+              total +
+              " · " +
+              Math.ceil(packed.length / 1024) +
+              " KB",
+          );
+          result = await api(
+            "upload",
+            {
+              id,
+              index,
+              total,
+              part: packed.slice(index * chunkSize, (index + 1) * chunkSize),
+            },
+            progress,
+          );
+          if (result.code) break;
+          if (!Number.isInteger(result.next) || result.next >= total)
+            throw Error("主机返回的上传进度无效。");
+          index = entry.next = result.next;
+          try {
+            localStorage.setItem(key, JSON.stringify(saved));
+          } catch {}
+        }
+      } catch (e) {
+        $("new-code").textContent =
+          "已保存在本机 · 已上传 " + index + " / " + total;
+        $("publish-team").textContent = "继续上传";
+        throw e;
+      }
       const short = shortCode(result.code || "");
       if (!short) throw Error("未收到有效的队伍码，请重试。");
       generated.short = short;
       $("new-code").textContent = short;
       $("copy-link").hidden = $("copy-code").hidden = false;
       $("publish-team").hidden = $("publish-note").hidden = true;
-      const entry = saved.find((item) => item.code === generated.code);
-      if (entry) entry.short = short;
+      entry.short = short;
+      delete entry.uploadId;
+      delete entry.next;
       message("已生成 8 位码，可以复制挑战链接发给朋友。");
       try {
         localStorage.setItem(key, JSON.stringify(saved));
