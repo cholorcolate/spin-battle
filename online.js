@@ -92,7 +92,9 @@ export async function api(path, body) {
       referrerPolicy: "no-referrer",
       cache: "no-store",
       signal: AbortSignal.timeout(
-        path === "cutout" ? 180000 : path === "analyze" ? 95000 : 30000,
+        path === "teams" || path.startsWith("teams/") || path === "mask"
+          ? 150000
+          : path === "analyze" ? 95000 : 30000,
       ),
     });
     data = await r.json();

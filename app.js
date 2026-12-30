@@ -6,9 +6,9 @@ import {
   effectTags,
 } from "./skills.js";
 import { Arena, buildStats, skills, silhouette, measureShape } from "./game.js";
-import { initTeams, showReport } from "./teams.js?v=2";
+import { initTeams, showReport } from "./teams.js?v=4";
 import { seriesResult } from "./team-data.js";
-import { api, online } from "./online.js";
+import { api, online } from "./online.js?v=4";
 const $ = (id) => document.getElementById(id);
 function describe({ ratio, compactness }) {
   return (

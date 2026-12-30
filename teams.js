@@ -5,7 +5,7 @@ import {
   seriesResult,
 } from "./team-data.js";
 import { skills, buildStats, measureShape, silhouette } from "./game.js";
-import { api } from "./online.js";
+import { api } from "./online.js?v=4";
 
 function shortCode(value) {
   const raw = value.toUpperCase().replace(/[\s-]/g, "");
@@ -382,7 +382,9 @@ export function initTeams({
   $("publish-team").onclick = () =>
     run(async () => {
       if (!generated) return;
-      message("正在生成联机短码…");
+      message(generated.members.some(m=>m.image.startsWith("data:"))
+        ? "正在上传抠图，临时通道可能需要一两分钟。请勿重复提交。"
+        : "正在生成联机短码…");
       const result = await api("teams", validateTeam(generated));
       const short = shortCode(result.code || "");
       if (!short) throw Error("未收到有效的队伍码，请重试。");
