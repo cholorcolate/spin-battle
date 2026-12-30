@@ -5,19 +5,13 @@ const pattern =
   /^https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|app\.lhr\.life|lhr\.life)$/;
 let current, checking;
 function setState(info) {
-  current = info;
-  status.textContent = info ? "联机可用" : "本地模式";
-  status.dataset.online = String(!!info);
-  status.title = info
+  current = navigator.onLine ? info : null;
+  status.textContent = current ? "已联机" : "离线 · 重连";
+  status.dataset.online = String(!!current);
+  status.title = current
     ? "点击重新检测联机服务"
-    : "后端未连接，点击重试。对战和本地制作仍可用。";
-  document.getElementById("online-mode").disabled = !info;
-  if (!info) document.getElementById("online-mode").checked = false;
-  document.getElementById("online-description").textContent = info
-    ? info.ai
-      ? "照片将通过临时隧道发给游戏主机抠图，未填名字时也会发给 DeepSeek 识别。"
-      : "照片将通过临时隧道发给游戏主机抠图，请手动填写物品名。"
-    : "未连接游戏主机，仍可手动描边或导入透明 PNG。";
+    : "无法连接游戏主机，制作已暂停。点击重连。";
+  window.dispatchEvent(new Event("hostchange"));
 }
 async function getJSON(url, timeout) {
   const r = await fetch(url, {
@@ -39,6 +33,7 @@ async function probe(data) {
   return { ...data, ai: !!info.ai };
 }
 export function refresh(force = false) {
+  if (!navigator.onLine) return setState(null);
   if (checking) return checking;
   status.setAttribute("aria-busy", "true");
   checking = (async () => {
@@ -75,13 +70,13 @@ export function refresh(force = false) {
   return checking;
 }
 export function online() {
-  return current;
+  return navigator.onLine && current;
 }
 async function send(path, body) {
   if (!current) await refresh();
   if (!current)
     throw Object.assign(
-      Error("暂时连不上游戏主机。可使用本地制作、长码或队伍文件。"),
+      Error("暂时连不上游戏主机，请稍后重试。"),
       { retry: true },
     );
   let r, data;
@@ -119,7 +114,10 @@ async function send(path, body) {
   }
   if (!r.ok) {
     if (path === "upload" && r.status === 409 && data.next === 0) return data;
-    throw Object.assign(Error(data.error || "联机处理失败"), {
+    const reason = path.startsWith("jobs/") && r.status >= 500
+      ? "自动抠图失败，请重试。"
+      : data.error;
+    throw Object.assign(Error(reason || "联机处理失败"), {
       retry: r.status >= 500,
     });
   }

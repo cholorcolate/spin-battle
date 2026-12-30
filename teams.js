@@ -5,7 +5,7 @@ import {
   seriesResult,
 } from "./team-data.js?v=5";
 import { skills, buildStats, measureShape, silhouette } from "./game.js";
-import { api } from "./online.js?v=5";
+import { api } from "./online.js?v=6";
 
 function shortCode(value) {
   const raw = value.toUpperCase().replace(/[\s-]/g, "");

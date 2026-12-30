@@ -6,9 +6,9 @@ import {
   effectTags,
 } from "./skills.js";
 import { Arena, buildStats, skills, silhouette, measureShape } from "./game.js";
-import { initTeams, showReport } from "./teams.js?v=5";
+import { initTeams, showReport } from "./teams.js?v=6";
 import { seriesResult } from "./team-data.js?v=5";
-import { api, online } from "./online.js?v=5";
+import { api, online, refresh } from "./online.js?v=6";
 const $ = (id) => document.getElementById(id);
 function describe({ ratio, compactness }) {
   return (
@@ -70,9 +70,6 @@ let library = [...samples],
   photo,
   pending,
   busy = false;
-let previewSpeed = matchMedia("(prefers-reduced-motion: reduce)").matches
-  ? 0
-  : 15;
 let db;
 const database = new Promise((resolve, reject) => {
   const req = indexedDB.open("spin-battle-library", 1);
@@ -99,13 +96,6 @@ function text(tag, value, className) {
   if (className) e.className = className;
   return e;
 }
-function download(data, name, type = "application/json") {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([data], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 function renderLibrary() {
   const root = $("library");
   root.replaceChildren();
@@ -116,11 +106,7 @@ function renderLibrary() {
     const img = new Image();
     img.src = item.image;
     img.alt = item.name;
-    button.append(
-      img,
-      text("span", item.name),
-      text("small", skills[item.skill].name),
-    );
+    button.append(img, text("span", item.name));
     button.onclick = () => {
       selected = item;
       renderLibrary();
@@ -131,33 +117,7 @@ function renderLibrary() {
   root2.replaceChildren();
   const title = text("div", "", "detail-title");
   title.append(text("h3", selected.name));
-  const exportBtn = text("button", "导出", "mini");
-  exportBtn.onclick = () =>
-    download(JSON.stringify(selected, null, 2), `${selected.name}.json`);
-  title.append(exportBtn);
   root2.append(title);
-  const preview = text("div", "", "preview"),
-    spinImg = new Image(),
-    slider = document.createElement("input"),
-    label = document.createElement("label");
-  spinImg.src = selected.image;
-  spinImg.alt = selected.name + " 旋转预览";
-  slider.type = "range";
-  slider.min = 0;
-  slider.max = 180;
-  slider.step = 5;
-  slider.value = previewSpeed;
-  slider.id = "previewSpeed";
-  label.htmlFor = slider.id;
-  slider.oninput = () => {
-    previewSpeed = Number(slider.value);
-    label.textContent = previewSpeed + " 转/分";
-    spinImg.style.animationDuration = 60 / (previewSpeed || 1) + "s";
-    spinImg.style.animationPlayState = previewSpeed ? "running" : "paused";
-  };
-  slider.oninput();
-  preview.append(spinImg, slider, label);
-  root2.append(preview);
   ["攻击", "防御", "机动", "续航"].forEach((label, i) => {
     const row = text("div", "", "stat");
     const meter = document.createElement("meter");
@@ -168,18 +128,6 @@ function renderLibrary() {
     root2.append(row);
   });
   root2.append(text("p", skillText(selected.skill), "skill-note"));
-  root2.append(
-    text(
-      "p",
-      (selected.identity === "unknown"
-        ? "未收录"
-        : "对应物品 · " + selected.identity) +
-        " ｜ " +
-        (selected.features || "自制物品"),
-      "muted small",
-    ),
-  );
-  root2.append(text("p", describe(selected.geometry), "muted small"));
   if (!selected.sample) {
     const png = text("button", "保存透明图", "mini");
     png.onclick = () => {
@@ -247,7 +195,6 @@ function applySide(team, snapshot) {
   teamInfo[team] = { name: snapshot.name, code: snapshot.code };
   syncSlots();
 }
-const keys = ["Q", "P", "W", "O", "E", "I"];
 const side = (i) => (i % 2 ? "橙" : "蓝");
 const number = (i) => 1 + Math.floor(i / 2);
 function assignSlot(i, item) {
@@ -278,16 +225,7 @@ function drawRoster(lineup) {
       const img = new Image();
       img.src = item.image;
       img.alt = "";
-      const name = text(
-        "b",
-        id +
-          " " +
-          item.name +
-          (item.skill !== "unknown" && item.skill !== item.name
-            ? " · " + item.skill
-            : ""),
-        "roster-name",
-      );
+      const name = text("b", id + " " + item.name, "roster-name");
       name.title = name.textContent;
       const stats = text("div", "", "unit-stats");
       const amount = text("span", "100%");
@@ -299,19 +237,15 @@ function drawRoster(lineup) {
       bar.setAttribute("aria-label", id + "能量");
       const line = text("div", "", "unit-line");
       line.append(name, amount);
-      const btn = text("button", "", "cast-btn");
-      btn.id = "skill" + i;
-      btn.onclick = () => useSlot(i);
+      const cooldown = text("span", "", "cooldown");
+      cooldown.id = "skill" + i;
       const trial = slotButton("换技", "为" + id + "试用技能", () => {
         $("trial-team").value = String(i);
         openBook(false);
       });
-      const replace = slotButton("换人", "用物品库所选物品替换" + id, () =>
-        assignSlot(i, selected),
-      );
       const actions = text("div", "", "unit-edit");
-      actions.append(replace, trial);
-      stats.append(line, bar, btn);
+      actions.append(trial);
+      stats.append(line, bar, cooldown);
       row.append(img, stats, actions);
       list.append(row);
     }
@@ -337,14 +271,9 @@ function syncSlots() {
   drawRoster(lineup);
   arena.load(lineup);
   $("overlay").hidden = false;
-  $("overlay").querySelector("strong").textContent = "3 对 3";
-  $("overlay").querySelector("span").textContent = "队友相撞回血";
+  $("overlay").querySelector("strong").textContent = "";
+  $("overlay").querySelector("span").textContent = "";
   $("start").textContent = series ? "准备中…" : "开始对决";
-}
-function useSlot(i) {
-  if (series) return;
-  const index = arena.players.findIndex((p) => p.slot === i);
-  if (index >= 0) arena.skill(index);
 }
 const arena = new Arena($("arena"), (state) => {
   const playing = state.mode === "playing",
@@ -363,7 +292,7 @@ const arena = new Arena($("arena"), (state) => {
       : state.mode === "finished"
         ? arena.winner
         : state.loadError ||
-          (state.prepared ? "3 对 3 · 队友相撞各回 4 点" : "正在提取物品轮廓…");
+          (state.prepared ? "队友相撞各回 4 点能量" : "正在提取物品轮廓…");
   const totals = [0, 0],
     counts = [0, 0];
   for (const p of state.players) {
@@ -377,11 +306,8 @@ const arena = new Arena($("arena"), (state) => {
       block = p.timers.jam || 0;
     const warming =
       skills[p.skill].recipe.includes("rewind") && p.history.length < 21;
-    b.disabled =
-      !!series || !playing || p.energy <= 0 || p.cd > 0 || block > 0 || warming;
     b.title = skillText(p.skill);
     b.textContent =
-      (series ? "" : keys[i] + " · ") +
       skills[p.skill].name +
       (p.energy <= 0
         ? " · 出局"
@@ -399,8 +325,7 @@ const arena = new Arena($("arena"), (state) => {
   for (let team = 0; team < 2; team++)
     $("sum" + team).textContent =
       counts[team] + " / 3 存活 · " + Math.round(totals[team]) + " 能量";
-  $("log").textContent =
-    state.events.join(" / ") || "点换人替换指定队员，点换技试用图鉴里的技能。";
+  $("log").textContent = state.events.join(" / ");
   if (state.mode === "finished") {
     $("overlay").classList.add("finished");
     $("overlay").hidden = false;
@@ -439,10 +364,6 @@ $("start").onclick = () => {
 };
 $("pause").onclick = () => arena.toggle();
 $("reset").onclick = syncSlots;
-$("auto").onchange = (e) => (arena.auto = e.target.checked);
-$("motion").checked = arena.lowMotion;
-$("motion").onchange = (e) => (arena.lowMotion = e.target.checked);
-$("outline").onchange = (e) => (arena.showOutline = e.target.checked);
 window.addEventListener("keydown", (e) => {
   if (
     $("teams").open ||
@@ -463,8 +384,6 @@ window.addEventListener("keydown", (e) => {
       arena.toggle();
     }
   }
-  const pos = keys.findIndex((k) => e.code === "Key" + k);
-  if (pos >= 0) useSlot(pos);
 });
 $("help").onclick = () => {
   if (arena.mode === "playing") arena.toggle();
@@ -479,8 +398,7 @@ function stopCamera() {
   $("camera").disabled = busy;
   $("save").hidden = !pending;
   document.getElementById("video").hidden = true;
-  $("trace").hidden = !photo;
-  $("trace-tools").hidden = !photo || transparent;
+  $("photo").hidden = !photo;
   document.getElementById("capture-hint").hidden = !!photo;
   document.getElementById("generate").disabled = busy || !photo;
   stream?.getTracks().forEach((t) => t.stop());
@@ -488,95 +406,47 @@ function stopCamera() {
   $("snap").disabled = true;
 }
 let transparent = false;
-const trace = $("trace"),
-  points = [];
-function tracePath(ctx) {
-  ctx.beginPath();
-  for (const [x, y] of points) ctx.lineTo(x, y);
-  ctx.closePath();
-}
-function redraw() {
-  const img = $("photo");
-  if (!img.naturalWidth || !photo) return;
-  trace.width = img.naturalWidth;
-  trace.height = img.naturalHeight;
-  const ctx = trace.getContext("2d");
-  ctx.drawImage(img, 0, 0);
-  const unit = trace.width / Math.max(trace.clientWidth, 1);
-  if (points.length) {
-    tracePath(ctx);
-    ctx.fillStyle = "#3ab6ff40";
-    ctx.fill();
-    ctx.strokeStyle = "#124a87";
-    ctx.lineWidth = 4 * unit;
-    ctx.stroke();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2 * unit;
-    ctx.stroke();
-    for (const [x, y] of points) {
-      ctx.beginPath();
-      ctx.arc(x, y, 3 * unit, 0, Math.PI * 2);
-      ctx.fillStyle = "#1764b4";
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  $("point-count").textContent = points.length + " 个点 · 至少 3 个";
-  $("undo-point").disabled = $("clear-points").disabled = !points.length;
-  pending = null;
-  $("save").hidden = $("binding").hidden = true;
-  $("make-result").replaceChildren();
-  $("make-status").textContent = $("online-mode").checked
-    ? "点击制作陀螺，自动处理照片。"
-    : transparent
-      ? "透明图已就绪"
-      : points.length < 3
-        ? "沿物品边缘依次点击描边"
-        : "继续加点，或点击制作陀螺预览效果";
-}
-trace.onclick = (e) => {
-  if (busy || transparent || !photo) return;
-  const rect = trace.getBoundingClientRect();
-  points.push([
-    ((e.clientX - rect.left) * trace.width) / rect.width,
-    ((e.clientY - rect.top) * trace.height) / rect.height,
-  ]);
-  redraw();
-};
-$("online-mode").onchange = () => {
-  if (photo && !pending) redraw();
-};
-$("undo-point").onclick = () => {
-  if (!busy) {
-    points.pop();
-    redraw();
-  }
-};
-$("clear-points").onclick = () => {
-  if (!busy) {
-    points.length = 0;
-    redraw();
-  }
-};
 function setPhoto(value, alpha = false) {
   transparent = alpha;
-  points.length = 0;
-  $("photo").onload = redraw;
   if (pending) document.getElementById("object-name").value = "";
   photo = value;
   pending = null;
   $("photo").src = value;
-  trace.hidden = false;
-  $("trace-tools").hidden = transparent;
+  $("photo").hidden = false;
   $("video").hidden = true;
   $("capture-hint").hidden = true;
   $("generate").disabled = false;
   $("save").hidden = true;
   $("make-result").replaceChildren();
   $("binding").hidden = true;
-  $("make-status").textContent = "图片已就绪";
+  $("make-status").textContent = "";
 }
+let makerSession = 0;
+function requireMaker(session) {
+  if (session !== makerSession || !online() || !$("maker").open)
+    throw Error("连接中断，请重新联机后制作。");
+}
+function syncMaker() {
+  const host = online();
+  $("new").disabled = !host || busy;
+  $("new").title = host ? "拍照或选择图片" : "连接游戏主机后可制作";
+  $("object-name").placeholder = host?.ai ? "留空自动识别" : "输入物品名匹配技能";
+  $("online-description").textContent = host?.ai
+    ? "制作时会上传图片到游戏主机抠图。名字留空时，图片还会发给 DeepSeek 识别。"
+    : "制作时会上传图片到游戏主机抠图，请填写物品名。";
+  if (!host && $("maker").open) {
+    makerSession++;
+    stopCamera();
+    $("codex-book").close();
+    $("maker").close();
+    $("make-status").textContent = "连接中断，请重试。";
+  }
+}
+window.addEventListener("hostchange", syncMaker);
+syncMaker();
 $("new").onclick = () => {
+  if (!online() || busy || series) return;
+  makerSession++;
   if (arena.mode === "playing") arena.toggle();
   $("maker").showModal();
 };
@@ -610,7 +480,7 @@ async function openCamera(deviceId) {
     stream = next;
     $("video").srcObject = stream;
     $("video").hidden = false;
-    trace.hidden = $("trace-tools").hidden = true;
+    $("photo").hidden = true;
     $("capture-hint").hidden = true;
     await $("video").play();
     if (requestId !== cameraRequest) return;
@@ -634,7 +504,7 @@ async function openCamera(deviceId) {
 $("camera").onclick = () => openCamera();
 $("snap").onclick = () => {
   const v = $("video");
-  if (!v.videoWidth) return;
+  if (!v.videoWidth || !online() || busy) return;
   const c = document.createElement("canvas");
   const scale = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
   c.width = Math.round(v.videoWidth * scale);
@@ -646,13 +516,18 @@ $("snap").onclick = () => {
 };
 $("upload").onchange = async (e) => {
   const f = e.target.files[0];
-  if (!f) return;
+  if (!f || busy || !online()) return;
+  const selection = makerSession;
   if (f.size > 15 * 1024 * 1024) {
     $("make-status").textContent = "请选择小于 15 MB 的图片";
     return;
   }
   try {
     const bmp = await createImageBitmap(f);
+    if (selection !== makerSession || !$("maker").open || busy) {
+      bmp.close();
+      return;
+    }
     const c = document.createElement("canvas"),
       scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     c.width = Math.round(bmp.width * scale);
@@ -675,7 +550,8 @@ $("upload").onchange = async (e) => {
 };
 $("make-form").onsubmit = async (e) => {
   e.preventDefault();
-  if (busy || !photo) return;
+  if (busy || !photo || !online() || !$("maker").open) return;
+  const session = makerSession;
   busy = true;
   pending = null;
   $("make-result").replaceChildren();
@@ -690,45 +566,40 @@ $("make-form").onsubmit = async (e) => {
     "object-name",
   ])
     $(id).disabled = true;
-  $("make-status").textContent = "正在生成轮廓…";
-  $("online-mode").disabled = true;
+  $("make-status").textContent = "正在检查联机状态…";
   try {
-    const remote = $("online-mode").checked;
-    if (!remote && !transparent && points.length < 3)
-      throw new Error("请沿物品边缘至少点选三个位置。");
+    await refresh();
+    requireMaker(session);
     let name = $("object-name").value.trim();
-    let notice = "";
-    let image;
-    if (remote) {
-      $("make-status").textContent = "正在联机制作，首次抠图需要加载模型…";
-      const preview = await uploadPreview();
-      const result = transparent
-        ? await cropTransparent(photo)
-        : await maskedCutout(preview);
-      if (!result?.startsWith("data:image/png;base64,"))
-        throw Error("抠图失败，可取消勾选并手动描边。");
-      image = result;
-      if (!name && online()?.ai) {
-        try {
-          const { result } = await api("analyze", { image: preview });
-          if (result?.status === "ok")
-            name = result.object_name.trim().slice(0, 20);
-        } catch (e) {
-          notice = e.message;
-        }
-      }
-      if (!name)
-        notice = (notice || "抠图已完成。") + " 请填入物品名或选择技能。";
-    } else image = await cropTransparent(photo);
+    const preview = await uploadPreview();
+    requireMaker(session);
+    $("make-status").textContent = "正在联机制作…";
+    const image = transparent
+      ? await cropTransparent(photo)
+      : await maskedCutout(preview, session);
+    if (!image?.startsWith("data:image/png;base64,"))
+      throw Error("抠图失败，请重试。");
+    requireMaker(session);
+    if (!name && online().ai) {
+      $("make-status").textContent = "正在识别物品…";
+      const { result } = await api("analyze", { image: preview });
+      if (result?.status !== "ok" || !result.object_name?.trim())
+        throw Error("未识别到单件物品，请换张图片或填写物品名。");
+      name = result.object_name.trim().slice(0, 20);
+    }
+    const notice = name ? "" : "抠图已完成，请填写物品名或选择技能。";
     name ||= "神秘物品";
     const features = "自定义物品";
-    pending = await fromPhoto({
+    requireMaker(session);
+    const item = await fromPhoto({
       id: crypto.randomUUID(),
       name,
       features,
       image,
       created_at: new Date().toISOString(),
     });
+    requireMaker(session);
+    pending = item;
     if (!document.getElementById("object-name").value.trim())
       document.getElementById("object-name").value = name;
     const img = new Image();
@@ -747,7 +618,7 @@ $("make-form").onsubmit = async (e) => {
     $("make-status").textContent = error.message || "制作失败，请重试";
   } finally {
     busy = false;
-    $("online-mode").disabled = !online();
+    syncMaker();
     for (const id of ["generate", "camera", "upload", "close", "object-name"])
       $(id).disabled = false;
   }
@@ -769,14 +640,16 @@ async function uploadPreview() {
   ctx.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", slow ? 0.6 : 0.86);
 }
-async function maskedCutout(preview) {
+async function maskedCutout(preview, session) {
   const { job } = await api("mask", { image: preview });
   if (!/^[0-9a-f-]{36}$/.test(job)) throw Error("没有取得抠图任务，请重试。");
   const until = Date.now() + 200000;
   $("make-status").textContent = "照片已送达，正在提取物品轮廓…";
   while (Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
+    requireMaker(session);
     const { mask } = await api("jobs/" + job);
+    requireMaker(session);
     if (!mask) continue;
     if (!mask.startsWith("data:image/png;base64,")) throw Error("轮廓读取失败");
     const matte = new Image();
@@ -784,7 +657,7 @@ async function maskedCutout(preview) {
     await matte.decode();
     return cropTransparent(photo, matte);
   }
-  throw Error("抠图超时，请稍后重试或手动描边。");
+  throw Error("抠图超时，请稍后重试。");
 }
 async function cropTransparent(src, matte) {
   const img = new Image();
@@ -794,10 +667,7 @@ async function cropTransparent(src, matte) {
   c.width = img.width;
   c.height = img.height;
   const ctx = c.getContext("2d");
-  if (!transparent && !matte) {
-    tracePath(ctx);
-    ctx.clip();
-  }
+  if (!transparent && !matte) throw Error("未获得抠图结果。");
   if (matte) {
     ctx.drawImage(matte, 0, 0, c.width, c.height);
     const pixels = ctx.getImageData(0, 0, c.width, c.height);
@@ -841,7 +711,7 @@ async function cropTransparent(src, matte) {
   return out.toDataURL("image/png");
 }
 $("save").onclick = async () => {
-  if (!pending || busy) return;
+  if (!pending || busy || !online()) return;
   $("save").disabled = true;
   try {
     const nextName = $("object-name").value.trim() || pending.name;
@@ -858,7 +728,7 @@ $("save").onclick = async () => {
     document.getElementById("capture-hint").hidden = false;
     document.getElementById("make-result").replaceChildren();
     $("binding").hidden = true;
-    document.getElementById("make-status").textContent = "等待图片";
+    $("make-status").textContent = "";
     document.getElementById("generate").disabled = true;
     document.getElementById("save").hidden = true;
     $("maker").close();
@@ -1051,7 +921,6 @@ function setChallengeMode(active) {
   document.body.classList.toggle("in-series", active);
   $("leave-match").hidden = !active;
   $("reset").hidden = active;
-  $("auto").disabled = active;
   $("browse").disabled = active;
   document.querySelector("aside").inert = active;
   $("show-report").hidden = true;
@@ -1061,7 +930,6 @@ function startChallenge(teams, limit) {
   $("report").close();
   series = { teams, limit, rounds: [], done: false, opening: true };
   setChallengeMode(true);
-  arena.auto = true;
   syncSlots();
   $("arena-panel").scrollIntoView({ block: "nearest" });
 }
@@ -1070,7 +938,6 @@ function exitChallenge() {
   series = null;
   $("report").close();
   setChallengeMode(false);
-  arena.auto = $("auto").checked;
   syncSlots();
 }
 function updateSeries(state, totals) {

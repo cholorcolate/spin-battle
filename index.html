@@ -4,18 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>万物陀螺 · 桌面乱斗</title>
-    <link rel="stylesheet" href="./style.css?v=2" />
+    <link rel="stylesheet" href="./style.css?v=6" />
   </head>
   <body>
     <header>
-      <a class="brand" href="./">万物陀螺<span>桌面乱斗</span></a>
-      <p>拿起身边的东西，转一场。</p>
-      <button
-        id="connection"
-        type="button"
-        aria-live="polite"
-        title="检测联机服务"
-      >
+      <a class="brand" href="./">万物陀螺</a>
+      <button id="connection" type="button" aria-live="polite" title="检测游戏主机">
         连接中
       </button>
       <button id="browse">技能图鉴</button>
@@ -24,30 +18,24 @@
     <main>
       <aside>
         <div class="section-heading">
-          <h2>你的物品库</h2>
-          <button id="new">＋ 制作陀螺</button>
+          <h2>物品库</h2>
+          <button id="demo" class="mini">恢复示例阵容</button>
         </div>
-        <p class="muted">选择物品，再点队员编号替换上场。</p>
         <div id="library"></div>
+        <p class="muted small">选中物品，点下方位置上场</p>
+        <div class="assign" id="assign" role="group" aria-label="替换上场队员"></div>
         <div id="detail"></div>
-        <div
-          class="assign"
-          id="assign"
-          role="group"
-          aria-label="替换上场队员"
-        ></div>
-        <p class="muted small">物品和队伍保存在本浏览器。属性为游戏设定。</p>
       </aside>
       <section id="arena-panel" class="arena-section">
         <div class="match-header">
           <div>
-            <h1>桌面竞技场</h1>
+            <h1>3v3 竞技场</h1>
             <p id="match-status" aria-live="polite">双方已就位，随时开转</p>
           </div>
           <div class="quick-match">
             <button id="teams-open">我的队伍</button>
             <button id="challenge-open">队伍码挑战</button>
-            <button id="demo">恢复示例阵容</button>
+            <button id="new" disabled>＋ 制作陀螺</button>
           </div>
           <button id="leave-match" hidden>退出挑战</button>
           <span id="timer">45.0s</span>
@@ -60,8 +48,8 @@
             aria-label="物品陀螺 3 对 3 实时对战场"
           ></canvas>
           <div id="overlay">
-            <strong>3 对 3</strong><span>队友相撞回血</span
-            ><button id="start" disabled>开始对决</button>
+            <strong></strong><span></span>
+            <button id="start" disabled>开始对决</button>
           </div>
         </div>
         <div class="fighters">
@@ -81,17 +69,9 @@
         <div class="controls">
           <button id="pause" disabled>暂停</button
           ><button id="reset">重新准备</button
-          ><button id="show-report" hidden>查看战报</button
-          ><label
-            ><input id="auto" type="checkbox" checked /> 自动释放技能</label
-          ><label><input id="motion" type="checkbox" /> 降低闪光</label>
-          <label
-            ><input id="outline" type="checkbox" checked /> 显示碰撞轮廓</label
-          >
+          ><button id="show-report" hidden>查看战报</button>
         </div>
-        <div id="log" role="log" aria-live="polite">
-          碰撞会消耗旋转能量，最后仍在旋转的一方获胜。
-        </div>
+        <div id="log" role="log" aria-live="polite"></div>
       </section>
     </main>
     <dialog id="teams" aria-labelledby="teams-title">
@@ -207,21 +187,13 @@
     <dialog id="maker">
       <form id="make-form">
         <div class="section-heading">
-          <h2>让物品加入战斗</h2>
+          <h2>制作陀螺</h2>
           <button type="button" id="close">关闭</button>
         </div>
-        <p class="muted">
-          把一件物品平放，镜头正对桌面，拍全轮廓。拍摄角度会影响属性。
-        </p>
         <div class="capture">
-          <canvas
-            id="trace"
-            hidden
-            aria-label="沿物品轮廓依次点击添加顶点"
-          ></canvas>
           <video id="video" autoplay playsinline muted hidden></video
           ><img id="photo" alt="待制作的物品" hidden /><span id="capture-hint"
-            >拍照或上传一张物品图片</span
+            >拍照或选图，让单件物品完整入镜</span
           >
         </div>
         <div class="controls">
@@ -229,36 +201,18 @@
           ><button type="button" id="flip" hidden>切换镜头</button
           ><button type="button" id="snap" disabled>拍照</button
           ><label class="upload"
-            >上传图片<input
+            >选择图片<input
               id="upload"
               type="file"
               accept="image/jpeg,image/png,image/webp"
           /></label>
         </div>
         <div class="fields">
-          <label
-            >显示名字（可留空）<input
-              id="object-name"
-              maxlength="20"
-              placeholder="输入物品名匹配技能"
-          /></label>
+          <label>物品名<input id="object-name" maxlength="20" placeholder="留空自动识别" /></label>
         </div>
-        <div id="trace-tools" class="controls" hidden>
-          <button type="button" id="undo-point">撤销一点</button>
-          <button type="button" id="clear-points">重新描边</button>
-          <span class="small" id="point-count"></span>
-        </div>
-        <label class="check"
-          ><input id="online-mode" type="checkbox" disabled />
-          联机自动抠图与识别</label
-        >
-        <p class="small muted" id="online-description">正在检测游戏主机…</p>
-        <p class="small muted">
-          不勾选时照片只在本浏览器处理。沿物品边缘依次点选至少三个位置，或直接导入透明
-          PNG。
-        </p>
+        <p class="small muted" id="online-description"></p>
         <button id="generate" class="primary" disabled>制作陀螺</button>
-        <p id="make-status" role="status" aria-live="polite">等待图片</p>
+        <p id="make-status" role="status" aria-live="polite"></p>
         <div id="make-result"></div>
         <div id="binding" hidden>
           <strong id="bound-item"></strong>
@@ -279,11 +233,11 @@
         挑战时我方固定为蓝方。三局两胜最多打三局，先赢两局就结束，平局也占一局。打满后胜局多的一方获胜，胜局相同则战平。
       </p>
       <p>
-        蓝橙描边标出实际碰撞轮廓。物品会随旋转扫到对方，透明空隙可以穿过。关闭描边只影响显示。
+        蓝橙描边标出实际碰撞轮廓。物品会随旋转扫到对方，透明空隙可以穿过。
       </p>
       <p>
         蓝橙双方各上场 3
-        只，可重复使用同一张照片。选好物品后点队员编号或“换人”替换，点“换技”试用技能。调整阵容会重置对局。
+        只，可重复使用同一张照片。在物品库选好物品后点队员编号上场，点“换技”试用技能。调整阵容会重置对局。
       </p>
       <p>
         同队有效撞击各恢复 4 点，能量上限 100，同一对队友每 1.2
@@ -301,15 +255,14 @@
         只，依次造成 5、3、2 点伤害，防御可减伤。
       </p>
       <p>
-        取消自动释放后，蓝方按 Q、W、E，橙方按 P、O、I，按队员编号依次
-        释放技能。空格暂停或继续，也可以点屏幕上的技能按钮。
+        双方自动释放技能，队员下方显示冷却时间。按空格或点暂停按钮可暂停和继续。
       </p>
       <p>
         每件物品的攻击、防御、机动、续航总计 100
-        点。细长的物品偏机动，宽厚的偏防御。技能由物品种类决定。本地制作时输入物品名即可匹配。也可在保存前从图鉴指定物品，选定后改名不影响技能。
+        点。细长的物品偏机动，宽厚的偏防御。技能由物品种类决定。联机制作时输入物品名即可匹配。也可在保存前从图鉴指定物品，选定后改名不影响技能。
       </p>
       <p>
-        自制陀螺保存在当前浏览器，可在物品详情中导出。透明物品的抠图可能残留原背景。
+        自制陀螺保存在当前浏览器，可在物品详情中保存透明图。透明物品的抠图可能残留原背景。
       </p>
       <button id="help-close">明白了</button>
     </dialog>
@@ -357,6 +310,6 @@
         ><button id="next-page" class="mini">下一页</button>
       </div>
     </dialog>
-    <script type="module" src="./app.js?v=5"></script>
+    <script type="module" src="./app.js?v=6"></script>
   </body>
 </html>

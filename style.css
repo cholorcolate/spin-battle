@@ -53,26 +53,12 @@ header {
   border-bottom: 1px solid #c5d4e1;
 }
 .brand {
+  margin-right: auto;
   font-size: 25px;
   font-weight: 900;
   color: #203b57;
   text-decoration: none;
   letter-spacing: -1px;
-}
-.brand span {
-  font-size: 12px;
-  letter-spacing: 1px;
-  display: inline-block;
-  margin-left: 14px;
-  padding: 5px 9px;
-  background: #e9f0f6;
-  border-radius: 5px;
-  vertical-align: middle;
-}
-header p {
-  font-size: 13px;
-  color: #6e8394;
-  flex: 1;
 }
 main {
   display: grid;
@@ -143,11 +129,6 @@ h1 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.object small {
-  font-size: 10px;
-  font-weight: 400;
-  color: #718397;
-}
 .stat {
   display: grid;
   grid-template-columns: 36px 1fr 24px;
@@ -208,8 +189,8 @@ h1 {
   margin: 2px 0 18px;
 }
 .match-header p {
-  margin: 8px 0 0;
-  color: #6e8394;
+  margin: 4px 0 0;
+  color: #506980;
   font-size: 13px;
 }
 #timer {
@@ -381,11 +362,6 @@ dialog p {
   border-radius: 7px;
   width: 100%;
 }
-.check {
-  display: block;
-  font-size: 12px;
-  margin-top: 18px;
-}
 #generate,
 #save {
   width: 100%;
@@ -428,9 +404,6 @@ dialog p {
   }
   header {
     padding: 18px;
-  }
-  header p {
-    display: none;
   }
   .brand {
     flex: 1;
@@ -488,16 +461,13 @@ dialog p {
   }
 }
 
-/* The playfield scales to leave both skill controls in view. */
+/* Keep the arena and both rosters visible. */
 body {
   background: #e7edf4;
 }
 header {
   padding: 12px max(24px, calc((100vw - 1392px) / 2));
   gap: 20px;
-}
-header p {
-  margin: 0;
 }
 .brand {
   font-size: 23px;
@@ -514,7 +484,7 @@ aside {
 }
 #library {
   margin: 12px 0;
-  max-height: clamp(218px, 34vh, 400px);
+  max-height: clamp(218px, 31vh, 352px);
   overflow: auto;
   grid-auto-rows: max-content;
 }
@@ -526,11 +496,6 @@ aside {
 .object img {
   height: clamp(55px, 9vh, 112px);
   margin: 0 auto 3px;
-}
-.object small {
-  display: block;
-  font-size: 11px;
-  line-height: 1.4;
 }
 .object.selected {
   background: #e8f2ff;
@@ -569,28 +534,11 @@ aside {
   overflow: auto;
   overflow-wrap: anywhere;
 }
-#skill0 {
-  background: #1667c3;
-  border-color: #1667c3;
-  color: white;
-}
-#skill1 {
-  background: #bc5019;
-  border-color: #bc5019;
-  color: white;
-}
-#skill0:hover,
-#skill1:hover {
-  filter: brightness(1.12);
-}
 .fighter button:disabled {
   opacity: 0.74;
 }
 .match-header {
   margin: 0 0 12px;
-}
-.match-header p {
-  margin-top: 4px;
 }
 .arena-wrap {
   height: clamp(340px, calc(100dvh - 340px), 760px);
@@ -676,33 +624,6 @@ canvas {
   margin-top: 10px;
   min-height: 22px;
 }
-#detail .preview {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 12px 0;
-}
-.preview img {
-  width: 49px;
-  height: 49px;
-  object-fit: contain;
-  animation: spin 4s linear infinite;
-}
-.preview input {
-  min-width: 0;
-  width: 100%;
-  accent-color: #1667c3;
-}
-.preview label {
-  font-size: 12px;
-  color: #526e8a;
-  white-space: nowrap;
-}
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
 @media (max-width: 900px) {
   main {
     grid-template-columns: 255px minmax(0, 1fr);
@@ -764,9 +685,6 @@ canvas {
   }
   .arena-section {
     width: 100%;
-  }
-  #detail .preview {
-    max-width: 320px;
   }
 }
 
@@ -991,11 +909,6 @@ canvas {
   font-size: 12px;
   padding: 7px 10px;
 }
-#demo {
-  background: #153b63;
-  color: white;
-  border-color: #153b63;
-}
 .match-header {
   gap: 12px;
 }
@@ -1031,7 +944,7 @@ canvas {
   background: white;
   border: 1px solid #d6e2ed;
   border-radius: 10px;
-  min-height: 60px;
+  min-height: 54px;
 }
 .roster-row {
   padding: 6px 8px;
@@ -1063,7 +976,6 @@ canvas {
   height: 4px;
   margin: 3px 0 4px;
 }
-.fighter .cast-btn,
 .fighter .unit-edit button {
   margin: 0;
   padding: 3px 4px;
@@ -1073,18 +985,14 @@ canvas {
   background: var(--light);
   color: var(--team);
 }
-.fighter .cast-btn {
-  background: var(--team) !important;
-  color: #fff !important;
-  min-height: 24px;
+.fighter .cooldown {
+  display: block;
+  color: var(--team);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  overflow: hidden;
-}
-.fighter .cast-btn:disabled {
-  background: var(--light) !important;
-  color: var(--team) !important;
-  opacity: 1;
 }
 .fighter .unit-edit {
   display: grid;
@@ -1122,16 +1030,16 @@ canvas {
   text-overflow: ellipsis;
 }
 #arena-panel .arena-wrap {
-  height: clamp(335px, calc(100dvh - 470px), 690px);
+  height: clamp(335px, calc(100dvh - 430px), 690px);
 }
-#overlay:not(.finished) strong {
-  top: 5%;
+#overlay:not(.finished) #start {
+  bottom: 50%;
+  transform: translateY(50%);
+  padding: 10px 20px;
 }
-#overlay:not(.finished) span {
-  top: 14%;
-}
-#start {
-  bottom: 5%;
+#arena-panel[data-mode="ready"] .controls,
+#log:empty {
+  display: none;
 }
 #log {
   margin: 5px 0;
@@ -1175,8 +1083,8 @@ canvas {
     height: clamp(295px, 65vw, 455px);
   }
   .roster-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
   }
   .fighter .unit-edit {
     display: flex;
@@ -1187,9 +1095,6 @@ canvas {
   }
   .fighter .team-top {
     font-size: 12px;
-  }
-  .fighter .cast-btn {
-    font-size: 11px;
   }
   .fighters {
     gap: 6px;
@@ -1208,11 +1113,8 @@ canvas {
   .team-top span {
     font-size: 10px;
   }
-  .fighter .cast-btn {
-    min-height: 29px;
-  }
   .fighter .unit-edit button {
-    padding: 5px 3px;
+    padding: 9px 4px;
   }
   #trial-team {
     max-width: 91px;
@@ -1252,14 +1154,8 @@ canvas {
   color: white;
   border-color: #1769c4;
 }
-#demo {
-  background: white;
-  color: #47637d;
-  border-color: #c4d3e4;
-}
 .in-series .quick-match,
-.in-series .unit-edit,
-.in-series .controls label:has(#auto) {
+.in-series .unit-edit {
   display: none;
 }
 .in-series aside {
@@ -1592,14 +1488,6 @@ canvas {
     font-size: 12px;
   }
 }
-#trace {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  cursor: crosshair;
-  touch-action: manipulation;
-}
 #new-code {
   font: 600 14px system-ui;
   letter-spacing: normal;
@@ -1610,9 +1498,6 @@ canvas {
 }
 #lookup input {
   width: 100%;
-}
-#trace-tools {
-  flex-wrap: wrap;
 }
 #connection {
   color: #486987;
@@ -1638,8 +1523,27 @@ canvas {
   font-size: 12px;
   color: #46657f;
 }
+#new:disabled {
+  opacity: 1;
+  background: #e4eaf1;
+  color: #657889;
+}
+#new:enabled {
+  background: #fff;
+  color: #155ba2;
+  border-color: #8ab3da;
+}
+@media (max-width: 360px) {
+  header {
+    gap: 4px;
+  }
+  .quick-match button {
+    padding-inline: 2px;
+  }
+}
 #online-description {
-  margin: 4px 0;
+  margin: 12px 0;
+  line-height: 1.6;
 }
 @media (max-width: 540px) {
   header {
@@ -1648,9 +1552,6 @@ canvas {
   header .brand {
     font-size: 17px;
     white-space: nowrap;
-  }
-  header .brand span {
-    display: none;
   }
   header button,
   #connection {
