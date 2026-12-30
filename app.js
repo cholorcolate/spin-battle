@@ -701,15 +701,16 @@ $("make-form").onsubmit = async (e) => {
     let image;
     if (remote) {
       $("make-status").textContent = "正在联机制作，首次抠图需要加载模型…";
+      const preview = await uploadPreview();
       const result = transparent
         ? await cropTransparent(photo)
-        : (await api("cutout", { image: photo })).image;
+        : await maskedCutout(preview);
       if (!result?.startsWith("data:image/png;base64,"))
         throw Error("抠图失败，可取消勾选并手动描边。");
       image = result;
       if (!name && online()?.ai) {
         try {
-          const { result } = await api("analyze", { image: photo });
+          const { result } = await api("analyze", { image: preview });
           if (result?.status === "ok")
             name = result.object_name.trim().slice(0, 20);
         } catch (e) {
@@ -751,7 +752,41 @@ $("make-form").onsubmit = async (e) => {
       $(id).disabled = false;
   }
 };
-async function cropTransparent(src) {
+async function uploadPreview() {
+  const img = $("photo");
+  await img.decode();
+  const c = document.createElement("canvas");
+  const slow = online()?.apiBase.endsWith(".lhr.life");
+  const scale = Math.min(
+    1,
+    (slow ? 320 : 960) / Math.max(img.naturalWidth, img.naturalHeight),
+  );
+  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", slow ? 0.6 : 0.86);
+}
+async function maskedCutout(preview) {
+  const { job } = await api("mask", { image: preview });
+  if (!/^[0-9a-f-]{36}$/.test(job)) throw Error("没有取得抠图任务，请重试。");
+  const until = Date.now() + 200000;
+  $("make-status").textContent = "照片已送达，正在提取物品轮廓…";
+  while (Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const { mask } = await api("jobs/" + job);
+    if (!mask) continue;
+    if (!mask.startsWith("data:image/png;base64,")) throw Error("轮廓读取失败");
+    const matte = new Image();
+    matte.src = mask;
+    await matte.decode();
+    return cropTransparent(photo, matte);
+  }
+  throw Error("抠图超时，请稍后重试或手动描边。");
+}
+async function cropTransparent(src, matte) {
   const img = new Image();
   img.src = src;
   await img.decode();
@@ -759,9 +794,17 @@ async function cropTransparent(src) {
   c.width = img.width;
   c.height = img.height;
   const ctx = c.getContext("2d");
-  if (!transparent) {
+  if (!transparent && !matte) {
     tracePath(ctx);
     ctx.clip();
+  }
+  if (matte) {
+    ctx.drawImage(matte, 0, 0, c.width, c.height);
+    const pixels = ctx.getImageData(0, 0, c.width, c.height);
+    for (let i = 0; i < pixels.data.length; i += 4)
+      pixels.data[i + 3] = pixels.data[i];
+    ctx.putImageData(pixels, 0, 0);
+    ctx.globalCompositeOperation = "source-in";
   }
   ctx.drawImage(img, 0, 0);
   const data = ctx.getImageData(0, 0, c.width, c.height).data;
