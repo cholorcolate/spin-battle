@@ -1614,3 +1614,47 @@ canvas {
 #trace-tools {
   flex-wrap: wrap;
 }
+#connection {
+  color: #486987;
+  background: #edf3fa;
+  border: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+#connection[data-online="true"] {
+  background: #def5ea;
+  color: #096448;
+}
+#connection[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.75;
+}
+#publish-team {
+  background: #1769c4;
+  color: white;
+}
+#publish-note {
+  font-size: 12px;
+  color: #46657f;
+}
+#online-description {
+  margin: 4px 0;
+}
+@media (max-width: 540px) {
+  header {
+    padding: 10px 8px;
+  }
+  header .brand {
+    font-size: 17px;
+    white-space: nowrap;
+  }
+  header .brand span {
+    display: none;
+  }
+  header button,
+  #connection {
+    font-size: 11px;
+    padding: 7px 5px;
+  }
+}

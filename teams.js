@@ -5,6 +5,14 @@ import {
   seriesResult,
 } from "./team-data.js";
 import { skills, buildStats, measureShape, silhouette } from "./game.js";
+import { api } from "./online.js";
+
+function shortCode(value) {
+  const raw = value.toUpperCase().replace(/[\s-]/g, "");
+  return /^[A-HJ-NP-Z2-9]{8}$/.test(raw)
+    ? raw.slice(0, 4) + "-" + raw.slice(4)
+    : null;
+}
 
 const $ = (id) => document.getElementById(id);
 const key = "spin-battle-saved-v1";
@@ -68,6 +76,8 @@ function storage(code, value) {
   });
 }
 async function readTeam(code) {
+  const short = shortCode(code);
+  if (short) return validateTeam(await api("teams/" + short));
   if (!code.startsWith("local-")) return decodeTeam(code);
   const data = await storage(code);
   if (!data) throw new Error("本浏览器没有这支队伍，请使用队伍文件。");
@@ -264,7 +274,12 @@ export function initTeams({
       const row = el("article", null, "saved-item");
       const top = el("div", null, "team-line");
       top.append(el("strong", entry.name));
-      if (entry.code.startsWith("local-")) top.append(el("b", "本机保存"));
+      if (entry.short)
+        top.append(
+          el("b", entry.short),
+          action("复制挑战链接", () => copy(link(entry.short))),
+        );
+      else if (entry.code.startsWith("local-")) top.append(el("b", "本机保存"));
       else top.append(action("复制挑战链接", () => copy(link(entry.code))));
       const tools = el("div", null, "team-line");
       for (const team of [0, 1]) {
@@ -300,7 +315,8 @@ export function initTeams({
     selectTab("challenge");
     $("team-code").value = value;
     return run(async () => {
-      const code = value.trim().split("#challenge=").pop();
+      const input = value.trim().split("#challenge=").pop();
+      const code = shortCode(input) || input;
       $("team-code").value = code.startsWith("local-") ? "" : code;
       rival = await hydrate(await readTeam(code), code);
       drawChallenge();
@@ -343,6 +359,7 @@ export function initTeams({
       const share = encodeTeam(snapshot);
       const code = share || "local-" + crypto.randomUUID();
       if (!share) await storage(code, snapshot);
+      $("publish-team").hidden = $("publish-note").hidden = false;
       $("copy-link").hidden = $("copy-code").hidden = !share;
       generated = { ...snapshot, code };
       applySide(side(), { name: snapshot.name, members: draft, code });
@@ -362,8 +379,28 @@ export function initTeams({
         message("当前浏览器无法记录历史，请导出队伍文件。");
       }
     });
-  $("copy-code").onclick = () => copy(generated.code);
-  $("copy-link").onclick = () => copy(link(generated.code));
+  $("publish-team").onclick = () =>
+    run(async () => {
+      if (!generated) return;
+      message("正在生成联机短码…");
+      const result = await api("teams", validateTeam(generated));
+      const short = shortCode(result.code || "");
+      if (!short) throw Error("未收到有效的队伍码，请重试。");
+      generated.short = short;
+      $("new-code").textContent = short;
+      $("copy-link").hidden = $("copy-code").hidden = false;
+      $("publish-team").hidden = $("publish-note").hidden = true;
+      const entry = saved.find((item) => item.code === generated.code);
+      if (entry) entry.short = short;
+      message("已生成 8 位码，可以复制挑战链接发给朋友。");
+      try {
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch {
+        message("本浏览器无法保存历史，请复制队伍码。");
+      }
+    });
+  $("copy-code").onclick = () => copy(generated.short || generated.code);
+  $("copy-link").onclick = () => copy(link(generated.short || generated.code));
   $("export-team").onclick = () => downloadTeam(generated, generated.code);
   $("home-side").onchange = drawChallenge;
   $("load-rival").onclick = () => {

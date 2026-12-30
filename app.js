@@ -8,6 +8,7 @@ import {
 import { Arena, buildStats, skills, silhouette, measureShape } from "./game.js";
 import { initTeams, showReport } from "./teams.js";
 import { seriesResult } from "./team-data.js";
+import { api, online } from "./online.js";
 const $ = (id) => document.getElementById(id);
 function describe({ ratio, compactness }) {
   return (
@@ -525,11 +526,13 @@ function redraw() {
   pending = null;
   $("save").hidden = $("binding").hidden = true;
   $("make-result").replaceChildren();
-  $("make-status").textContent = transparent
-    ? "透明图已就绪"
-    : points.length < 3
-      ? "沿物品边缘依次点击描边"
-      : "继续加点，或点击制作陀螺预览效果";
+  $("make-status").textContent = $("online-mode").checked
+    ? "点击制作陀螺，自动处理照片。"
+    : transparent
+      ? "透明图已就绪"
+      : points.length < 3
+        ? "沿物品边缘依次点击描边"
+        : "继续加点，或点击制作陀螺预览效果";
 }
 trace.onclick = (e) => {
   if (busy || transparent || !photo) return;
@@ -539,6 +542,9 @@ trace.onclick = (e) => {
     ((e.clientY - rect.top) * trace.height) / rect.height,
   ]);
   redraw();
+};
+$("online-mode").onchange = () => {
+  if (photo && !pending) redraw();
 };
 $("undo-point").onclick = () => {
   if (!busy) {
@@ -685,12 +691,36 @@ $("make-form").onsubmit = async (e) => {
   ])
     $(id).disabled = true;
   $("make-status").textContent = "正在生成轮廓…";
+  $("online-mode").disabled = true;
   try {
-    if (!transparent && points.length < 3)
+    const remote = $("online-mode").checked;
+    if (!remote && !transparent && points.length < 3)
       throw new Error("请沿物品边缘至少点选三个位置。");
-    const name = $("object-name").value.trim() || "神秘物品";
+    let name = $("object-name").value.trim();
+    let notice = "";
+    let image;
+    if (remote) {
+      $("make-status").textContent = "正在联机制作，首次抠图需要加载模型…";
+      const result = transparent
+        ? await cropTransparent(photo)
+        : (await api("cutout", { image: photo })).image;
+      if (!result?.startsWith("data:image/png;base64,"))
+        throw Error("抠图失败，可取消勾选并手动描边。");
+      image = result;
+      if (!name && online()?.ai) {
+        try {
+          const { result } = await api("analyze", { image: photo });
+          if (result?.status === "ok")
+            name = result.object_name.trim().slice(0, 20);
+        } catch (e) {
+          notice = e.message;
+        }
+      }
+      if (!name)
+        notice = (notice || "抠图已完成。") + " 请填入物品名或选择技能。";
+    } else image = await cropTransparent(photo);
+    name ||= "神秘物品";
     const features = "自定义物品";
-    const image = await cropTransparent(photo);
     pending = await fromPhoto({
       id: crypto.randomUUID(),
       name,
@@ -710,11 +740,13 @@ $("make-form").onsubmit = async (e) => {
     );
     showBinding();
     $("save").hidden = false;
-    $("make-status").textContent = "制作完成！可调整名字，或从图鉴选择技能。";
+    $("make-status").textContent =
+      notice || "制作完成！可调整名字，或从图鉴选择技能。";
   } catch (error) {
     $("make-status").textContent = error.message || "制作失败，请重试";
   } finally {
     busy = false;
+    $("online-mode").disabled = !online();
     for (const id of ["generate", "camera", "upload", "close", "object-name"])
       $(id).disabled = false;
   }

@@ -15,9 +15,7 @@ export function encodeTeam(input) {
 }
 export function decodeTeam(code) {
   if (!/^SB1-[A-Za-z0-9_-]+$/.test(code) || code.length > 4096)
-    throw new Error(
-      "请粘贴网页版队伍码或挑战链接。本机版的 8 位码请改用队伍文件。",
-    );
+    throw new Error("请粘贴挑战链接、8 位队伍码或以 SB1- 开头的长码。");
   try {
     const data = atob(code.slice(4).replaceAll("-", "+").replaceAll("_", "/"));
     const raw = new TextDecoder().decode(

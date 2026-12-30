@@ -10,6 +10,14 @@
     <header>
       <a class="brand" href="./">万物陀螺<span>桌面乱斗</span></a>
       <p>拿起身边的东西，转一场。</p>
+      <button
+        id="connection"
+        type="button"
+        aria-live="polite"
+        title="检测联机服务"
+      >
+        连接中
+      </button>
       <button id="browse">技能图鉴</button>
       <button id="help">玩法说明</button>
     </header>
@@ -113,12 +121,17 @@
         </div>
         <div id="formation" class="squad"></div>
         <p class="muted">
-          用下拉框换人，点箭头调整站位。保存后会保留当前阵容和试用技能。内置物品可分享挑战链接，含自制图片的队伍请导出文件分享。
+          用下拉框换人，点箭头调整站位。先保存在本浏览器，再按需生成联机短码或导出文件。
         </p>
         <button id="generate-code" class="team-cta">保存并载入队伍</button>
         <div id="generated" hidden>
           <strong id="new-code"></strong>
+          <p id="publish-note">
+            生成 8
+            位码会将队名、抠图、站位和技能保存到游戏主机。持码者可查看并导出阵容。
+          </p>
           <div class="team-line">
+            <button id="publish-team">生成 8 位码</button>
             <button id="copy-code">复制队伍码</button
             ><button id="copy-link">复制挑战链接</button
             ><button id="export-team">导出队伍</button>
@@ -175,7 +188,7 @@
       <section id="saved" hidden><div id="saved-list"></div></section>
       <p id="team-message" role="status"></p>
       <p class="scope-note">
-        网页版队伍保存在本浏览器。队伍文件包含三位队员的图片、名字和技能，请确认后再分享。
+        8 位码需要游戏主机在线。主机离线时，仍可使用内置物品长码和队伍文件。
       </p>
     </dialog>
     <dialog id="report" aria-labelledby="report-title">
@@ -235,9 +248,14 @@
           <button type="button" id="clear-points">重新描边</button>
           <span class="small" id="point-count"></span>
         </div>
+        <label class="check"
+          ><input id="online-mode" type="checkbox" disabled />
+          联机自动抠图与识别</label
+        >
+        <p class="small muted" id="online-description">正在检测游戏主机…</p>
         <p class="small muted">
-          照片只在浏览器处理。普通照片请沿物品边缘依次点选，最后一点会自动连回起点。透明
-          PNG 可直接制作。输入物品名或从图鉴选择技能。
+          不勾选时照片只在本浏览器处理。沿物品边缘依次点选至少三个位置，或直接导入透明
+          PNG。
         </p>
         <button id="generate" class="primary" disabled>制作陀螺</button>
         <p id="make-status" role="status" aria-live="polite">等待图片</p>
@@ -255,7 +273,7 @@
     <dialog id="instructions">
       <h2>怎么玩</h2>
       <p>
-        点“我的队伍”，选好三位队员和站位。使用内置图片可分享挑战链接，自制图片请导出队伍文件。点“队伍码挑战”粘贴链接或载入文件即可对战。
+        点“我的队伍”，选好三位队员和站位。保存后可生成联机短码、复制挑战链接或导出文件。点“队伍码挑战”粘贴链接、输入队伍码或载入文件即可对战。
       </p>
       <p>
         挑战时我方固定为蓝方。三局两胜最多打三局，先赢两局就结束，平局也占一局。打满后胜局多的一方获胜，胜局相同则战平。
