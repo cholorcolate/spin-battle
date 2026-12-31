@@ -105,7 +105,8 @@
         </p>
         <button id="generate-code" class="team-cta">保存并载入队伍</button>
         <div id="generated" hidden>
-          <strong id="new-code"></strong>
+          <strong id="new-code" role="status"></strong>
+          <progress id="transfer-progress" aria-label="已确认的上传进度" hidden></progress>
           <p id="publish-note">
             生成 8
             位码会将队名、压缩后的抠图、站位和技能保存到游戏主机。持码者可查看并导出阵容。原图保留在本浏览器。
@@ -310,6 +311,6 @@
         ><button id="next-page" class="mini">下一页</button>
       </div>
     </dialog>
-    <script type="module" src="./app.js?v=6"></script>
+    <script type="module" src="./app.js?v=7"></script>
   </body>
 </html>

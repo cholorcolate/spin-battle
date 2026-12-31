@@ -6,9 +6,9 @@ import {
   effectTags,
 } from "./skills.js";
 import { Arena, buildStats, skills, silhouette, measureShape } from "./game.js";
-import { initTeams, showReport } from "./teams.js?v=6";
+import { initTeams, showReport } from "./teams.js?v=7";
 import { seriesResult } from "./team-data.js?v=5";
-import { api, online, refresh } from "./online.js?v=6";
+import { api, online, refresh } from "./online.js?v=7";
 const $ = (id) => document.getElementById(id);
 function describe({ ratio, compactness }) {
   return (
@@ -407,6 +407,7 @@ function stopCamera() {
 }
 let transparent = false;
 function setPhoto(value, alpha = false) {
+  maskTask = null;
   transparent = alpha;
   if (pending) document.getElementById("object-name").value = "";
   photo = value;
@@ -421,7 +422,7 @@ function setPhoto(value, alpha = false) {
   $("binding").hidden = true;
   $("make-status").textContent = "";
 }
-let makerSession = 0;
+let makerSession = 0, maskTask;
 function requireMaker(session) {
   if (session !== makerSession || !online() || !$("maker").open)
     throw Error("连接中断，请重新联机后制作。");
@@ -434,12 +435,12 @@ function syncMaker() {
   $("online-description").textContent = host?.ai
     ? "制作时会上传图片到游戏主机抠图。名字留空时，图片还会发给 DeepSeek 识别。"
     : "制作时会上传图片到游戏主机抠图，请填写物品名。";
-  if (!host && $("maker").open) {
+  if (!host && !busy && $("maker").open) {
     makerSession++;
     stopCamera();
     $("codex-book").close();
     $("maker").close();
-    $("make-status").textContent = "连接中断，请重试。";
+    $("make-status").textContent = "照片已保留，联机后可再试。";
   }
 }
 window.addEventListener("hostchange", syncMaker);
@@ -615,7 +616,8 @@ $("make-form").onsubmit = async (e) => {
     $("make-status").textContent =
       notice || "制作完成！可调整名字，或从图鉴选择技能。";
   } catch (error) {
-    $("make-status").textContent = error.message || "制作失败，请重试";
+    $("make-status").textContent = (error.message || "制作失败，请重试。") +
+      (maskTask ? " 已保留抠图进度，可再次点击制作。" : "");
   } finally {
     busy = false;
     syncMaker();
@@ -641,22 +643,37 @@ async function uploadPreview() {
   return c.toDataURL("image/jpeg", slow ? 0.6 : 0.86);
 }
 async function maskedCutout(preview, session) {
-  const { job } = await api("mask", { image: preview });
-  if (!/^[0-9a-f-]{36}$/.test(job)) throw Error("没有取得抠图任务，请重试。");
-  const until = Date.now() + 200000;
+  const host = online();
+  if (maskTask?.image) return maskTask.image;
+  if (!maskTask || maskTask.host !== host.session || maskTask.until <= Date.now()) {
+    const { job } = await api("mask", { image: preview });
+    if (!/^[0-9a-f-]{36}$/.test(job)) throw Error("没有取得抠图任务，请重试。");
+    maskTask = { host: host.session, job, until: Date.now() + 285000 };
+  }
+  const task = maskTask;
   $("make-status").textContent = "照片已送达，正在提取物品轮廓…";
-  while (Date.now() < until) {
+  while (Date.now() < task.until) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
+    let mask;
+    try {
+      ({ mask } = await api("jobs/" + task.job, null, (message) => {
+        $("make-status").textContent = message + "，抠图任务已保留。";
+      }));
+    } catch (error) {
+      if (!error.retry) maskTask = null;
+      throw error;
+    }
     requireMaker(session);
-    const { mask } = await api("jobs/" + job);
-    requireMaker(session);
+    $("make-status").textContent = "正在提取物品轮廓…";
     if (!mask) continue;
     if (!mask.startsWith("data:image/png;base64,")) throw Error("轮廓读取失败");
     const matte = new Image();
     matte.src = mask;
     await matte.decode();
-    return cropTransparent(photo, matte);
+    task.image = await cropTransparent(photo, matte);
+    return task.image;
   }
+  maskTask = null;
   throw Error("抠图超时，请稍后重试。");
 }
 async function cropTransparent(src, matte) {
@@ -724,6 +741,7 @@ $("save").onclick = async () => {
     document.getElementById("library").scrollTop = 0;
     document.getElementById("make-form").reset();
     photo = null;
+    maskTask = null;
     document.getElementById("photo").hidden = true;
     document.getElementById("capture-hint").hidden = false;
     document.getElementById("make-result").replaceChildren();

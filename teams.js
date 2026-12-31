@@ -5,7 +5,7 @@ import {
   seriesResult,
 } from "./team-data.js?v=5";
 import { skills, buildStats, measureShape, silhouette } from "./game.js";
-import { api } from "./online.js?v=6";
+import { api } from "./online.js?v=7";
 
 function shortCode(value) {
   const raw = value.toUpperCase().replace(/[\s-]/g, "");
@@ -97,9 +97,10 @@ function storage(code, value) {
       reject(new Error("无法打开队伍存档，请检查浏览器设置。"));
     req.onsuccess = () => {
       const db = req.result;
-      const tx = db.transaction("teams", value ? "readwrite" : "readonly");
+      const tx = db.transaction("teams", value !== undefined ? "readwrite" : "readonly");
       const store = tx.objectStore("teams");
-      const op = value ? store.put(value, code) : store.get(code);
+      const op = value === null ? store.delete(code)
+        : value === undefined ? store.get(code) : store.put(value, code);
       tx.oncomplete = () => {
         db.close();
         resolve(op.result);
@@ -188,15 +189,22 @@ export function initTeams({
     activeTab,
     busy = false;
   let saved = readSaved();
+  let transfer;
   const message = (s) => ($("team-message").textContent = s);
   const side = () => Number($("save-side").value);
   const homeSide = () => Number($("home-side").value);
   const sideName = (t) => (t ? "橙方" : "蓝方");
-  async function run(fn) {
+  async function run(fn, uploading = false) {
     if (busy) return;
     busy = true;
     $("teams").setAttribute("aria-busy", "true");
-    $("teams").inert = true;
+    $("teams").inert = !uploading;
+    if (uploading) {
+      transfer = new AbortController();
+      for (const child of $("teams").children)
+        if (!child.contains($("teams-close"))) child.inert = true;
+      $("teams-close").textContent = "暂停上传";
+    }
     message("正在处理队伍…");
     try {
       await fn();
@@ -204,6 +212,12 @@ export function initTeams({
       message(e.message);
       $("team-message").scrollIntoView({ block: "nearest" });
     } finally {
+      if (uploading) {
+        transfer = null;
+        for (const child of $("teams").children) child.inert = false;
+        $("teams-close").textContent = "关闭";
+        $("transfer-progress").hidden = true;
+      }
       busy = false;
       $("teams").inert = false;
       $("teams").removeAttribute("aria-busy");
@@ -397,7 +411,10 @@ export function initTeams({
   }
   $("teams-open").onclick = () => open("save-team");
   $("challenge-open").onclick = () => open("challenge");
-  $("teams-close").onclick = () => $("teams").close();
+  $("teams-close").onclick = () => {
+    if (transfer) transfer.abort(new Error("上传已暂停，点击「继续上传」可接着传。"));
+    else $("teams").close();
+  };
   $("teams").oncancel = (e) => {
     if (busy) e.preventDefault();
   };
@@ -443,22 +460,34 @@ export function initTeams({
     run(async () => {
       if (!generated) return;
       const entry = saved.find((item) => item.code === generated.code);
+      const signal = transfer.signal;
       const progress = (s) => {
         $("new-code").textContent = s;
         message("");
       };
       progress("正在准备队伍图片…");
-      const packed = await compactTeam(generated);
+      const id = (entry.uploadId ||= crypto.randomUUID());
+      const cacheKey = "upload-" + id;
+      // Reuse the exact bytes even if the browser changes its image encoder.
+      let packed = await storage(cacheKey).catch(() => null);
+      if (!packed) {
+        packed = await compactTeam(generated);
+        await storage(cacheKey, packed).catch(() => {});
+      }
       const chunkSize = 6144;
       const total = Math.ceil(packed.length / chunkSize);
-      const id = (entry.uploadId ||= crypto.randomUUID());
       try {
         localStorage.setItem(key, JSON.stringify(saved));
       } catch {}
       let index = entry.next || 0,
         result;
+      const meter = $("transfer-progress");
+      meter.hidden = false;
+      meter.max = total;
       try {
         for (let tries = 0; tries < total * 2 + 5; tries++) {
+          if (signal.aborted) throw signal.reason;
+          meter.value = index;
           progress(
             "上传队伍 " +
               (index + 1) +
@@ -476,24 +505,27 @@ export function initTeams({
               total,
               part: packed.slice(index * chunkSize, (index + 1) * chunkSize),
             },
-            progress,
+            (s) => progress(s + " · 已传 " + index + " / " + total),
+            signal,
           );
           if (result.code) break;
-          if (!Number.isInteger(result.next) || result.next >= total)
+          if (!Number.isInteger(result.next) || result.next < 0 || result.next >= total)
             throw Error("主机返回的上传进度无效。");
+          if (index === result.next)
+            await new Promise((resolve) => setTimeout(resolve, 1200));
           index = entry.next = result.next;
           try {
             localStorage.setItem(key, JSON.stringify(saved));
           } catch {}
         }
+        if (!shortCode(result?.code || "")) throw Error("未收到队伍码，可继续上传。");
       } catch (e) {
         $("new-code").textContent =
           "已保存在本机 · 已上传 " + index + " / " + total;
         $("publish-team").textContent = "继续上传";
         throw e;
       }
-      const short = shortCode(result.code || "");
-      if (!short) throw Error("未收到有效的队伍码，请重试。");
+      const short = shortCode(result.code);
       generated.short = short;
       $("new-code").textContent = short;
       $("copy-link").hidden = $("copy-code").hidden = false;
@@ -507,7 +539,8 @@ export function initTeams({
       } catch {
         message("本浏览器无法保存历史，请复制队伍码。");
       }
-    });
+      await storage(cacheKey, null).catch(() => {});
+    }, true);
   $("copy-code").onclick = () => copy(generated.short || generated.code);
   $("copy-link").onclick = () => copy(link(generated.short || generated.code));
   $("export-team").onclick = () => downloadTeam(generated, generated.code);

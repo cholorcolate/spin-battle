@@ -32,38 +32,42 @@ async function probe(data) {
     throw Error();
   return { ...data, ai: !!info.ai };
 }
+async function discover(force) {
+  const attempted = new Set();
+  async function check(data) {
+    const id = data?.apiBase + "/" + data?.session;
+    if (attempted.has(id)) throw Error();
+    attempted.add(id);
+    return probe(data);
+  }
+  if (current && !force) {
+    try {
+      return await check(current);
+    } catch {}
+  }
+  const stamp = Date.now();
+  try {
+    return await check(await getJSON(config + "?t=" + stamp, 7000));
+  } catch {}
+  try {
+    const file = await getJSON(
+      "https://api.github.com/repos/cholorcolate/spin-battle/contents/config.json?ref=runtime&t=" + stamp,
+      7000,
+    );
+    return await check(JSON.parse(atob(file.content)));
+  } catch {}
+  if (current) {
+    try {
+      return await check(current);
+    } catch {}
+  }
+  return null;
+}
 export function refresh(force = false) {
   if (!navigator.onLine) return setState(null);
   if (checking) return checking;
   status.setAttribute("aria-busy", "true");
-  checking = (async () => {
-    const stamp = "?t=" + Date.now();
-    if (current && !force) {
-      try {
-        return setState(await probe(current));
-      } catch {}
-    }
-    try {
-      const data = await getJSON(config + stamp, 10000);
-      setState(await probe(data));
-    } catch {
-      try {
-        const data = await getJSON(
-          "https://api.github.com/repos/cholorcolate/spin-battle/contents/config.json?ref=runtime&t=" +
-            Date.now(),
-          6000,
-        );
-        setState(await probe(JSON.parse(atob(data.content))));
-      } catch {
-        if (current) {
-          try {
-            return setState(await probe(current));
-          } catch {}
-        }
-        setState(null);
-      }
-    }
-  })().finally(() => {
+  checking = discover(force).then(setState).finally(() => {
     checking = null;
     status.removeAttribute("aria-busy");
   });
@@ -72,15 +76,49 @@ export function refresh(force = false) {
 export function online() {
   return navigator.onLine && current;
 }
-async function send(path, body) {
-  if (!current) await refresh();
-  if (!current)
-    throw Object.assign(
-      Error("暂时连不上游戏主机，请稍后重试。"),
-      { retry: true },
-    );
+
+function waitForNetwork(ms, signal) {
+  return new Promise((resolve, reject) => {
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener("online", finish);
+      signal?.removeEventListener("abort", finish);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    }
+    const timer = setTimeout(finish, ms);
+    window.addEventListener("online", finish);
+    signal?.addEventListener("abort", finish);
+    if (signal?.aborted) finish();
+  });
+}
+
+// A probe is shared with the status button. Pausing an upload only stops its own wait.
+function waitForProbe(signal) {
+  const request = refresh(true);
+  if (!signal || !request) return request;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop);
+    if (signal.aborted) stop();
+    request.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+async function send(path, body, signal) {
+  if (!online()) throw Object.assign(Error("尚未连上游戏主机。"), { retry: true });
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  // A broken mobile route may leave fetch pending even after the offline event.
+  window.addEventListener("offline", abort);
+  signal?.addEventListener("abort", abort);
+  const timeout = path === "upload" ? 30000
+    : path.startsWith("jobs/") ? 45000
+    : path === "analyze" ? 95000 : 150000;
+  const timer = setTimeout(abort, timeout);
   let r, data;
   try {
+    if (signal?.aborted) throw signal.reason;
     r = await fetch(current.apiBase + "/api/" + path, {
       method: body ? "POST" : "GET",
       body: body ? JSON.stringify(body) : undefined,
@@ -89,59 +127,58 @@ async function send(path, body) {
       redirect: "error",
       referrerPolicy: "no-referrer",
       cache: "no-store",
-      signal: AbortSignal.timeout(
-        path === "teams" ||
-          path.startsWith("teams/") ||
-          path === "mask" ||
-          path === "upload"
-          ? 150000
-          : path === "analyze"
-            ? 95000
-            : 30000,
-      ),
+      signal: controller.signal,
     });
     data = await r.json();
-  } catch (e) {
-    const detail =
-      navigator.onLine === false
-        ? "手机网络已断开"
-        : e.name === "TimeoutError"
-          ? "传输超时"
-          : r
-            ? "通道响应异常（HTTP " + r.status + "）"
-            : "暂时连不上游戏主机";
+  } catch {
+    if (signal?.aborted) throw signal.reason;
+    const detail = !navigator.onLine ? "网络已断开"
+      : controller.signal.aborted ? "传输超时"
+      : r ? "通道响应异常（HTTP " + r.status + "）" : "暂时连不上游戏主机";
     throw Object.assign(Error(detail + "。"), { retry: true });
+  } finally {
+    clearTimeout(timer);
+    window.removeEventListener("offline", abort);
+    signal?.removeEventListener("abort", abort);
   }
   if (!r.ok) {
     if (path === "upload" && r.status === 409 && data.next === 0) return data;
-    const reason = path.startsWith("jobs/") && r.status >= 500
-      ? "自动抠图失败，请重试。"
-      : data.error;
-    throw Object.assign(Error(reason || "联机处理失败"), {
-      retry: r.status >= 500,
+    const limited = r.status === 429 && !data.error?.includes("额度");
+    const failedJob = path.startsWith("jobs/") && r.status === 503 && data.error;
+    throw Object.assign(Error(data.error || "联机处理失败"), {
+      retry: limited || (!failedJob && (r.status >= 500 || r.status === 408)),
+      limited,
     });
   }
   return data;
 }
-export async function api(path, body, progress) {
-  const resumable = path === "upload" || path.startsWith("teams/");
-  for (let attempt = 0; ; attempt++) {
+
+export async function api(path, body, progress, signal) {
+  const upload = path === "upload";
+  const job = path.startsWith("jobs/");
+  // Only replay idempotent parts and reads. Never resubmit a paid recognition request.
+  const budget = upload ? 180000 : job ? 120000 : path.startsWith("teams/") ? 45000 : 0;
+  const deadline = Date.now() + budget;
+  let retry = 0;
+  if (!online() && navigator.onLine) await waitForProbe(signal);
+  for (;;) {
+    if (signal?.aborted) throw signal.reason;
     try {
-      return await send(path, body);
+      return await send(path, body, signal);
     } catch (error) {
-      if (!error.retry) throw error;
-      if (!resumable || attempt >= 2 || navigator.onLine === false) {
-        refresh(true);
-        throw Error(
-          error.message +
-            (path === "upload"
-              ? " 队伍仍在本机，网络恢复后可继续上传。"
-              : " 请稍后再试。"),
-        );
+      if (signal?.aborted) throw signal.reason;
+      const remaining = deadline - Date.now();
+      if (!error.retry || remaining <= 0) {
+        if (error.retry) refresh(true);
+        throw error;
       }
-      progress?.("正在重新连接主机，第 " + (attempt + 1) + " 次重试…");
-      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-      await refresh(true);
+      retry++;
+      progress?.(!navigator.onLine ? "网络已断开，联网后自动继续"
+        : error.limited ? "主机繁忙，正在等待重试"
+        : "连接中断，正在重连（" + retry + "）");
+      const backoff = error.limited ? 15000 : Math.min(10000, 1500 * retry);
+      await waitForNetwork(Math.min(remaining, backoff), signal);
+      if (navigator.onLine && !error.limited) await waitForProbe(signal);
     }
   }
 }
